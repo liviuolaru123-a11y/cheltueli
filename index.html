@@ -17,8 +17,6 @@
   .card h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 0 0 10px; }
   .total { font-size: 40px; font-weight: 800; }
   .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
-  .row { display: flex; gap: 10px; }
-  .row .card { flex: 1; margin-bottom: 14px; }
   .rand { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #262c48; font-size: 15px; }
   .rand:last-child { border-bottom: 0; }
   .rand small { color: var(--muted); display: block; margin-top: 2px; }
@@ -28,6 +26,7 @@
   input, button.main { width: 100%; padding: 12px; border-radius: 12px; border: 0; font-size: 16px; margin-bottom: 8px; }
   input { background: #0f1220; color: var(--text); border: 1px solid #2a3050; }
   button.main { background: var(--accent); color: #fff; }
+  .eroare { color: #ff7a7a; font-size: 14px; margin-bottom: 8px; }
   canvas { max-height: 240px; }
 </style>
 </head>
@@ -35,10 +34,10 @@
 <h1>Cheltuieli</h1>
 
 <div id="setup" style="display:none" class="card">
-  <h2>Introdu datele o singură dată</h2>
-  <input id="url" placeholder="Adresa scriptului (se termină în /exec)">
+  <h2>Introdu parola</h2>
   <input id="pw" type="password" placeholder="Parola">
-  <button class="main" onclick="salveaza()">Salvează</button>
+  <div id="eroare" class="eroare"></div>
+  <button class="main" onclick="salveaza()">Intră</button>
 </div>
 
 <div id="app" style="display:none">
@@ -70,20 +69,43 @@
   </div>
 
   <button class="main" onclick="incarca()">Reîncarcă</button>
-  <button class="main" style="background:#2a3050" onclick="reseteaza()">Schimbă parola sau adresa</button>
+  <button class="main" style="background:#2a3050" onclick="iesi()">Ieși (șterge parola de pe telefon)</button>
 </div>
 
 <script>
+const ADRESA = 'https://script.google.com/macros/s/AKfycbyPTTtZnCgJNsxzAP-qEE8yNfLC09bm_2EhwcdGID2XXjU4uEBo0juitZmaN170MOM/exec';
+const ZILE_PAROLA = 90;
+
 let date = [], zile = 7, gCat = null, gLuni = null;
 
-function salveaza() {
-  localStorage.setItem('url', document.getElementById('url').value.trim());
-  localStorage.setItem('pw', document.getElementById('pw').value);
+function parolaValida() {
+  const pw = localStorage.getItem('pw2');
+  const cand = Number(localStorage.getItem('pw2_data') || 0);
+  if (!pw || !cand) return false;
+  return (Date.now() - cand) < ZILE_PAROLA * 86400000;
+}
+async function salveaza() {
+  const pw = document.getElementById('pw').value;
+  if (!pw) return;
+  document.getElementById('eroare').textContent = '';
+  try {
+    const r = await fetch(ADRESA + '?parola=' + encodeURIComponent(pw));
+    const d = await r.json();
+    if (d && d.eroare) {
+      document.getElementById('eroare').textContent = 'Parolă greșită.';
+      return;
+    }
+  } catch (e) {
+    document.getElementById('eroare').textContent = 'Nu mă pot conecta. Verifică internetul.';
+    return;
+  }
+  localStorage.setItem('pw2', pw);
+  localStorage.setItem('pw2_data', String(Date.now()));
   start();
 }
-function reseteaza() {
-  localStorage.removeItem('url');
-  localStorage.removeItem('pw');
+function iesi() {
+  localStorage.removeItem('pw2');
+  localStorage.removeItem('pw2_data');
   start();
 }
 function perioada(z) {
@@ -95,7 +117,7 @@ function perioada(z) {
 }
 async function incarca() {
   try {
-    const r = await fetch(localStorage.getItem('url') + '?parola=' + encodeURIComponent(localStorage.getItem('pw')));
+    const r = await fetch(ADRESA + '?parola=' + encodeURIComponent(localStorage.getItem('pw2')));
     date = await r.json();
   } catch (e) {
     date = [];
@@ -139,7 +161,7 @@ function arata() {
   }).join('');
 }
 function start() {
-  const ok = localStorage.getItem('url') && localStorage.getItem('pw');
+  const ok = parolaValida();
   document.getElementById('setup').style.display = ok ? 'none' : 'block';
   document.getElementById('app').style.display = ok ? 'block' : 'none';
   if (ok) incarca();
