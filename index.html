@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cheltuieli">
+<title>Cheltuieli</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root { --bg: #0f1220; --card: #1a1f35; --text: #f2f4ff; --muted: #8b91b3; --accent: #6c8cff; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, sans-serif; margin: 0; padding: 20px 16px 40px; padding-top: max(20px, env(safe-area-inset-top)); background: var(--bg); color: var(--text); }
+  h1 { font-size: 26px; margin: 4px 0 18px; }
+  .card { background: var(--card); border-radius: 18px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 0 0 10px; }
+  .total { font-size: 40px; font-weight: 800; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .row { display: flex; gap: 10px; }
+  .row .card { flex: 1; margin-bottom: 14px; }
+  .rand { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #262c48; font-size: 15px; }
+  .rand:last-child { border-bottom: 0; }
+  .rand small { color: var(--muted); display: block; margin-top: 2px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tabs button { flex: 1; padding: 10px; border-radius: 12px; border: 0; background: var(--card); color: var(--muted); font-size: 15px; }
+  .tabs button.on { background: var(--accent); color: #fff; }
+  input, button.main { width: 100%; padding: 12px; border-radius: 12px; border: 0; font-size: 16px; margin-bottom: 8px; }
+  input { background: #0f1220; color: var(--text); border: 1px solid #2a3050; }
+  button.main { background: var(--accent); color: #fff; }
+  canvas { max-height: 240px; }
+</style>
+</head>
+<body>
+<h1>Cheltuieli</h1>
+
+<div id="setup" style="display:none" class="card">
+  <h2>Introdu datele o singură dată</h2>
+  <input id="url" placeholder="Adresa scriptului (se termină în /exec)">
+  <input id="pw" type="password" placeholder="Parola">
+  <button class="main" onclick="salveaza()">Salvează</button>
+</div>
+
+<div id="app" style="display:none">
+  <div class="tabs">
+    <button id="t7" class="on" onclick="perioada(7)">7 zile</button>
+    <button id="t30" onclick="perioada(30)">30 zile</button>
+    <button id="t365" onclick="perioada(365)">1 an</button>
+  </div>
+
+  <div class="card">
+    <h2>Total cheltuit</h2>
+    <div class="total" id="total">-</div>
+    <div class="sub" id="sub"></div>
+  </div>
+
+  <div class="card">
+    <h2>Pe categorii</h2>
+    <canvas id="gCat"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>Pe luni</h2>
+    <canvas id="gLuni"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>Ultimele plăți</h2>
+    <div id="lista"></div>
+  </div>
+
+  <button class="main" onclick="incarca()">Reîncarcă</button>
+  <button class="main" style="background:#2a3050" onclick="reseteaza()">Schimbă parola sau adresa</button>
+</div>
+
+<script>
+let date = [], zile = 7, gCat = null, gLuni = null;
+
+function salveaza() {
+  localStorage.setItem('url', document.getElementById('url').value.trim());
+  localStorage.setItem('pw', document.getElementById('pw').value);
+  start();
+}
+function reseteaza() {
+  localStorage.removeItem('url');
+  localStorage.removeItem('pw');
+  start();
+}
+function perioada(z) {
+  zile = z;
+  [7, 30, 365].forEach(function (x) {
+    document.getElementById('t' + x).className = x === z ? 'on' : '';
+  });
+  arata();
+}
+async function incarca() {
+  try {
+    const r = await fetch(localStorage.getItem('url') + '?parola=' + encodeURIComponent(localStorage.getItem('pw')));
+    date = await r.json();
+  } catch (e) {
+    date = [];
+  }
+  arata();
+}
+function arata() {
+  const toate = Array.isArray(date) ? date : [];
+  const limita = Date.now() - zile * 86400000;
+  const v = toate.filter(function (x) { return new Date(x.data).getTime() >= limita; });
+  const total = v.reduce(function (s, x) { return s + Number(x.suma); }, 0);
+  document.getElementById('total').textContent = total.toFixed(2) + ' EUR';
+  document.getElementById('sub').textContent = v.length + ' plăți în perioada aleasă';
+
+  const per = {};
+  v.forEach(function (x) { per[x.categorie] = (per[x.categorie] || 0) + Number(x.suma); });
+  const etichete = Object.keys(per);
+  if (gCat) gCat.destroy();
+  gCat = new Chart(document.getElementById('gCat'), {
+    type: 'doughnut',
+    data: { labels: etichete, datasets: [{ data: etichete.map(function (c) { return per[c]; }), backgroundColor: ['#6c8cff', '#ff7aa8', '#ffc857', '#5ad6a0', '#b58cff', '#7fd8ff'], borderWidth: 0 }] },
+    options: { plugins: { legend: { position: 'bottom', labels: { color: '#f2f4ff' } } } }
+  });
+
+  const luni = {};
+  toate.forEach(function (x) {
+    const d = new Date(x.data);
+    const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    luni[k] = (luni[k] || 0) + Number(x.suma);
+  });
+  const chei = Object.keys(luni).sort().slice(-6);
+  if (gLuni) gLuni.destroy();
+  gLuni = new Chart(document.getElementById('gLuni'), {
+    type: 'bar',
+    data: { labels: chei, datasets: [{ data: chei.map(function (k) { return luni[k]; }), backgroundColor: '#6c8cff', borderRadius: 8 }] },
+    options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#8b91b3' }, grid: { display: false } }, y: { ticks: { color: '#8b91b3' }, grid: { color: '#262c48' } } } }
+  });
+
+  document.getElementById('lista').innerHTML = v.slice().reverse().slice(0, 30).map(function (x) {
+    return '<div class="rand"><div>' + x.comerciant + '<small>' + new Date(x.data).toLocaleDateString('ro-RO') + ' · ' + x.categorie + '</small></div><div>' + Number(x.suma).toFixed(2) + '</div></div>';
+  }).join('');
+}
+function start() {
+  const ok = localStorage.getItem('url') && localStorage.getItem('pw');
+  document.getElementById('setup').style.display = ok ? 'none' : 'block';
+  document.getElementById('app').style.display = ok ? 'block' : 'none';
+  if (ok) incarca();
+}
+start();
+</script>
+</body>
+</html>
